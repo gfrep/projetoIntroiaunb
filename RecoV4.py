@@ -11,16 +11,31 @@ from unidecode import unidecode
 import spacy
 from fastapi.staticfiles import StaticFiles
 
+#Váriaveis Globais que armazenam o estado do modelo
 ITEM_MATRIX = None
 ITEM_IDS: List[int] = []
 
+#Caminho do Banco de dados
 DB_PATH = Path("reco.db")
 
+#Cria instância e disponibiliza do serviço da logo UnB
 app = FastAPI(title="Recomendador por Conteúdo com TF-IDF")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
+#Conjunto de pipelines pré-treinados para processar texto em português
+''' Faz a:
+Tokenização: segmenta o texto em tokens.
+Morfologia e POS-tagging: atribui categorias gramaticais e traços morfológicos (gênero, número etc.).
+Lemmatização: reduz palavras à forma canônica (“baterias” -> “bateria”).
+Regras de atributos (attribute_ruler): normalizações/padrões linguísticos.
+(Opcional) Parser: dependências sintáticas (sujeito, objeto, modificadores).
+(Opcional) NER: reconhecimento de entidades nomeadas (pessoas, locais etc.).
+(Opcional) TextCat: classificação de textos.
+'''
 NLP = spacy.load("pt_core_news_sm", disable=["parser","ner","textcat"])
+# Disable para alguns confs que custam mais processamento
 
+# O que não deve ser levado em consideração na vetorização
 PT_STOPWORDS_RAW = [
     "a","à","as","às","o","os","um","uma","uns","umas",
     "de","da","do","das","dos","d","em","no","na","nos","nas",
@@ -31,18 +46,20 @@ PT_STOPWORDS_RAW = [
 ]
 PT_STOPWORDS = set(unidecode(w.lower()) for w in PT_STOPWORDS_RAW)
 
+#Como o texto é cortado
 TOKEN_RE = re.compile(r"(?u)\b[\w\.]{2,}\b") 
 
 def analyzer_pt_spacy(text: str):
-    doc = NLP(text.lower())
+    doc = NLP(text.lower())                  # 1) minúsculas e pipeline spaCy
     toks = []
     for t in doc:
-        lemma = unidecode(t.lemma_)
-        for tok in TOKEN_RE.findall(lemma):
-            if tok in PT_STOPWORDS or len(tok) < 2:
+        lemma = unidecode(t.lemma_)          # 2) lematiza e remove acentos
+        for tok in TOKEN_RE.findall(lemma):  # 3) tokeniza com sua regex (mantém 6.5, 5.3, 108mp etc.)
+            if tok in PT_STOPWORDS or len(tok) < 2:  # 4) filtra stopwords e ruídos
                 continue
-            toks.append(tok)
+            toks.append(tok)                  # 5) coleta tokens “bons”
     return toks
+
 
 VECTORIZER = TfidfVectorizer(
     analyzer=analyzer_pt_spacy,
